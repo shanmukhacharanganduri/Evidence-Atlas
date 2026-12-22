@@ -228,7 +228,8 @@ dialog.viewer[open] { display: flex; animation: slide .2s ease-out both; }
   .scope { order: 3; width: 100%; padding-bottom: 12px; }
   .scope select { flex: 1; max-width: none; }
   .folder .icon-btn { order: 2; margin-left: 0; }
-  .tabs a { flex: 1; padding-inline: 4px; text-align: center; }
+  .tabs { gap: 0; }
+  .tabs a { flex: 1 1 auto; padding-inline: 2px; font-size: clamp(14px, 4.4vw, 17px); text-align: center; }
   main { padding: 28px 16px 72px; }
   h1 { font-size: 34px; }
   .askline { gap: 10px; }
@@ -250,6 +251,7 @@ dialog.viewer[open] { display: flex; animation: slide .2s ease-out both; }
   .stack td[data-label] { display: flex; gap: 10px; }
   .stack td[data-label]::before { content: attr(data-label); flex: 0 0 96px; color: var(--pencil); }
   .stack td[data-label]:empty { display: none; }
+  .stack .state { min-width: 0; white-space: normal; }
   .coverage td.num { float: left; width: 30px; }
   .coverage td:not(.num) { margin-left: 30px; }
   .review-cell .btn { margin-top: 6px; }

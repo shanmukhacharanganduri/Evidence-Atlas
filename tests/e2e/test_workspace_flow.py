@@ -93,6 +93,7 @@ def test_coverage_strip_jumps_to_a_criterion_the_filter_hides(app):
 def test_no_view_scrolls_sideways(app, docs, width):
     make_pdf(docs / "kmec_archive" / "kmit" / ("very_long_policy_name_" * 6 + ".pdf"), [["A minimum attendance of 75% is mandatory in this annexure."]])
     app.set_viewport_size({"width": width, "height": 800})
+    app.evaluate("document.documentElement.style.cssText = '--ui: Verdana, DejaVu Sans; --quote: Verdana, DejaVu Sans'")  # wide fallback fonts
 
     def fits():
         assert app.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
