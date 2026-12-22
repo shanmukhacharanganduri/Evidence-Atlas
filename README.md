@@ -21,8 +21,7 @@ interactive API reference is at `/api/docs`. The visual design is specified in `
 On first run the app downloads two small Hugging Face models (`all-MiniLM-L6-v2` embeddings and the
 `ms-marco-MiniLM-L-2-v2` reranker) and builds the index in `index_cache/`: extracted text keyed by file content, and
 embeddings keyed by passage text. Later starts, rescans and uploads only process what is new. The folder is git-ignored and
-safe to delete. If a model cannot be downloaded the app says so and falls back to lexical search. Earlier versions also kept a
-`chroma_db/` folder; it is no longer used and can be deleted.
+safe to delete. If a model cannot be downloaded the app says so and falls back to lexical search.
 
 Human review decisions are stored in `data/reviews.sqlite3`. They cannot be rebuilt from `docs/`, so back that file up.
 
