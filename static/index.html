@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Evidence Atlas</title>
+  <meta name="description" content="Accreditation evidence workspace: ask questions over institutional records and get answers that cite the exact page.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%231B2440'/%3E%3Cpath d='M5 8h14M5 12h14M5 16h8' fill='none' stroke='%23FFE14A' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/boot.js"></script>
+  <link rel="modulepreload" href="/static/util.js">
+  <link rel="modulepreload" href="/static/ask.js">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="defs" aria-hidden="true">
+    <defs>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+      <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></symbol>
+      <symbol id="i-tick" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11" fill="none" stroke="currentColor" stroke-width="2.6"/></symbol>
+    </defs>
+  </svg>
+
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="folder">
+    <strong class="wordmark">Evidence Atlas</strong>
+    <nav class="tabs" aria-label="Main">
+      <a href="#ask" data-view="ask">Ask</a>
+      <a href="#coverage" data-view="coverage">Coverage</a>
+      <a href="#corpus" data-view="corpus">Corpus</a>
+      <a href="#evaluation" data-view="evaluation">Evaluation</a>
+    </nav>
+    <div class="scope"><label for="scope">Institution</label><select id="scope" disabled><option>Loading…</option></select></div>
+    <button class="icon-btn" id="theme-btn" type="button"><svg aria-hidden="true"><use href="#i-auto"/></svg></button>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="banner" id="banner" hidden role="status"></div>
+
+    <section class="view" id="view-ask" data-view="ask" aria-labelledby="ask-title">
+      <h1 id="ask-title" class="sr-only">Ask</h1>
+      <form class="askbox" id="ask-form" novalidate>
+        <label for="question">Ask a question about the records</label>
+        <div class="askline">
+          <input id="question" name="question" type="text" autocomplete="off" maxlength="500" enterkeyhint="search" aria-describedby="ask-error">
+          <button class="btn primary" id="ask-btn" type="submit" data-needs-index disabled>Ask</button>
+        </div>
+        <p class="field-error" id="ask-error" role="alert"></p>
+      </form>
+      <p class="sr-only" id="ask-live" role="status"></p>
+
+      <div class="starters" id="starters">
+        <section aria-labelledby="try-title"><h2 id="try-title">Questions to try</h2>
+          <ul>
+            <li><button type="button" class="question">What attendance percentage is mandatory?</button></li>
+            <li><button type="button" class="question">What minimum CGPA is required for graduation?</button></li>
+            <li><button type="button" class="question">What is the grievance resolution timeline?</button></li>
+          </ul></section>
+        <section id="recent" aria-labelledby="recent-title" hidden><h2 id="recent-title">Asked recently</h2>
+          <ul id="recent-list"></ul>
+          <button type="button" class="link quiet" id="recent-clear">Clear this list</button></section>
+      </div>
+      <div id="result" aria-busy="false"></div>
+    </section>
+
+    <section class="view" id="view-coverage" data-view="coverage" aria-labelledby="coverage-title" hidden>
+      <header class="page-head">
+        <div><h1 id="coverage-title">Coverage</h1>
+          <p>Which accreditation criteria the records support. Finding a sentence is not proof of compliance, so check each one.</p></div>
+        <button class="btn primary" id="coverage-btn" type="button" data-needs-index disabled>Run review</button>
+      </header>
+      <div id="coverage-body"></div>
+    </section>
+
+    <section class="view" id="view-corpus" data-view="corpus" aria-labelledby="corpus-title" hidden>
+      <header class="page-head">
+        <div><h1 id="corpus-title">Corpus</h1><p id="corpus-sub"></p></div>
+        <div class="actions">
+          <button class="btn" id="rescan-btn" type="button">Rescan folder</button>
+          <button class="btn primary" id="upload-btn" type="button">Add PDFs</button>
+        </div>
+      </header>
+      <div class="bar">
+        <div class="field inline grow"><label for="corpus-filter">Find</label><input id="corpus-filter" type="search" placeholder="File name or institution"></div>
+        <div class="field inline"><label for="corpus-status">Show</label>
+          <select id="corpus-status">
+            <option value="">All documents</option><option value="ok">Searchable</option><option value="partial">Partly searchable</option>
+            <option value="no_text">No searchable text</option><option value="error">Unreadable</option>
+          </select></div>
+      </div>
+      <div id="corpus-body"></div>
+    </section>
+
+    <section class="view" id="view-evaluation" data-view="evaluation" aria-labelledby="evaluation-title" hidden>
+      <header class="page-head">
+        <div><h1 id="evaluation-title">Evaluation</h1><p id="evaluation-sub">Test questions with known answers.</p></div>
+        <button class="btn primary" id="evaluation-btn" type="button" data-needs-index disabled>Run evaluation</button>
+      </header>
+      <div id="evaluation-body"><div class="empty"><h2>No run yet</h2><p>A run asks every test question and checks the answers. It can take a minute.</p></div></div>
+    </section>
+  </main>
+
+  <dialog class="viewer" id="viewer" aria-labelledby="viewer-title">
+    <header class="viewer-head">
+      <div class="viewer-title">
+        <h2 id="viewer-title" >document.pdf</h2>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close page viewer"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="viewer-tools">
+      <div class="pager">
+        <button class="btn" id="viewer-prev" type="button" aria-label="Previous page"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
+        <label class="page-jump"><span class="sr-only">Page number</span><input id="viewer-page" type="number" min="1" inputmode="numeric"><span id="viewer-total"></span></label>
+        <button class="btn" id="viewer-next" type="button" aria-label="Next page"><svg aria-hidden="true"><use href="#i-right"/></svg></button>
+      </div>
+      <a class="btn" id="viewer-download" target="_blank" rel="noopener">Open original PDF</a>
+    </div>
+    <div class="viewer-body">
+      <figure class="page-frame" id="viewer-frame">
+        <div class="page-blank" id="viewer-skeleton"></div>
+        <img id="viewer-img" alt="" hidden>
+        <figcaption id="viewer-caption" role="status"></figcaption>
+      </figure>
+      <details class="page-text" id="viewer-text">
+        <summary>Page text</summary>
+        <pre id="viewer-text-body">Loading…</pre>
+      </details>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="review" aria-labelledby="review-title">
+    <form id="review-form">
+      <header class="viewer-head"><h2 id="review-title">Criterion</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close review"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <div class="modal-body">
+        <blockquote id="review-finding"></blockquote>
+        <div id="review-source"></div>
+        <p class="notice" id="review-stale" hidden>The located evidence has changed since the last review. Check it and record the decision again.</p>
+        <fieldset><legend>Decision</legend><div class="radios" id="review-decisions"></div></fieldset>
+        <div><label for="review-note">Note (optional)</label><textarea id="review-note" rows="3" maxlength="1000"></textarea></div>
+        <div><label for="reviewer">Reviewer (optional)</label><input id="reviewer" type="text" maxlength="100" autocomplete="name"></div>
+        <p class="field-error" id="review-error" role="alert"></p>
+      </div>
+      <footer class="modal-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" id="review-save" type="submit">Save review</button></footer>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="upload" aria-labelledby="upload-title">
+    <form id="upload-form" novalidate>
+      <header class="viewer-head"><h2 id="upload-title">Add PDFs</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <div class="modal-body">
+        <div><label for="upload-files">Files</label><input id="upload-files" type="file" accept="application/pdf,.pdf" multiple aria-describedby="upload-hint upload-error">
+          <p class="hint" id="upload-hint"></p></div>
+        <div><label for="upload-institution">Institution</label><select id="upload-institution"></select></div>
+        <p class="field-error" id="upload-error" role="alert"></p>
+        <ul class="results" id="upload-results" role="status"></ul>
+      </div>
+      <footer class="modal-foot"><button class="btn" type="button" data-close>Done</button><button class="btn primary" id="upload-save" type="submit">Add to corpus</button></footer>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

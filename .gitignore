@@ -2,10 +2,13 @@
 chroma_db/
 index_cache/
 eval_runs/
+.ruff_cache/
 __pycache__/
 *.pyc
 tmp/
 .pytest_cache/
+# Human review decisions: local data, not rebuilt from docs/ (back this folder up)
+data/
 # Local environments and caches
 .venv/
 .audit-venv/

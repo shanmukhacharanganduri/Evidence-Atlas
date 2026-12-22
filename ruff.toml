@@ -1,0 +1,7 @@
+line-length = 140
+target-version = "py312"
+extend-exclude = ["audit"]
+
+[lint]
+select = ["E", "F", "W", "B", "I", "UP", "SIM", "RUF100"]
+ignore = ["E501", "B905"]  # long table and regex rows read better on one line; zip lengths are equal by construction

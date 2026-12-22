@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Labelled benchmark: retrieval, answer correctness, citation validity and abstention, scored separately.
 
 Each run writes an immutable, run-ID-named CSV plus a JSON summary (corpus/model fingerprints) under
@@ -8,16 +7,16 @@ no-evidence controls only.
 from __future__ import annotations
 
 import json
-import re
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
 
 import pandas as pd
 
 from rag_pipeline import MODEL_NAME, RERANKER_MODEL, ROOT, build_rag
 
 RUNS_DIR = ROOT / "eval_runs"
-METHODS = {"Dense": "Dense (Chroma)", "BM25": "BM25", "BM25+Rerank": "BM25 + Reranker", "Hybrid": "Hybrid + Reranker"}
+METHODS = {"Dense": "Dense", "BM25": "BM25", "BM25+Rerank": "BM25 + Reranker", "Hybrid": "Hybrid + Reranker"}
 REPORTED_METHOD = "Hybrid"  # what the UI uses
 # The labelled facts come from the three synthetic sample documents, so the benchmark is scoped to them.
 DEFAULT_SCOPE = "KMEC (synthetic demo)"
@@ -98,9 +97,9 @@ def citation_supports_answer(result, source: str, page: int) -> bool:
 
 
 def summarise(frame: pd.DataFrame) -> dict:
-    positive = frame[frame["Label"] == "Evidence expected"]
-    negative = frame[frame["Label"] == "No evidence expected"]
-    summary = {"positive_cases": len(positive), "negative_cases": len(negative)}
+    positive: Any = frame[frame["Label"] == "Evidence expected"]
+    negative: Any = frame[frame["Label"] == "No evidence expected"]
+    summary: dict[str, Any] = {"positive_cases": len(positive), "negative_cases": len(negative)}
     for name in METHODS:
         summary[name] = {
             "recall_at_5": round(float(positive[f"{name} Hit"].mean()), 4),
@@ -136,7 +135,7 @@ def run_evaluation(rag=None, institution: str | None = DEFAULT_SCOPE, save: bool
         rows.append(row)
     frame = pd.DataFrame(rows)
     if save:
-        run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex[:6]
+        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex[:6]
         RUNS_DIR.mkdir(exist_ok=True)
         frame.to_csv(RUNS_DIR / f"{run_id}.csv", index=False)
         meta = {"run_id": run_id, "corpus_fingerprint": rag.fingerprint, "index_version": rag.index_version,

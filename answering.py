@@ -7,8 +7,8 @@ of value the question asks for, and the question's named entities appear in the 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Callable, Sequence
 
 from corpus import Chunk, split_sentences
 
@@ -20,9 +20,11 @@ STOPWORDS = {"a", "an", "the", "is", "are", "what", "which", "who", "when", "whe
 # A cross-encoder (ms-marco) logit below this is treated as "not an answer to the question".
 RERANK_THRESHOLD = -6.0
 LEXICAL_THRESHOLD = 0.5
+CUT_START_PENALTY = 2.0  # statements cut mid-sentence read badly out of context, so prefer whole sentences
+CUT_END_PENALTY = 1.0
 COVERAGE_WEIGHT = 8.0  # how strongly rare-term coverage re-ranks statements that already pass the relevance gate
 
-Scorer = Callable[[str, Sequence[str]], Sequence[float]]
+Scorer = Callable[[str, Sequence[str]], Sequence[float] | None]  # None: the scorer is unavailable
 
 
 def tokens(text: str) -> list[str]:
@@ -110,9 +112,16 @@ def predicate_stems(query: str) -> list[str]:
     return stems
 
 
-def entity_terms(query: str) -> list[str]:
-    """Mid-question capitalised words (named entities such as 'Novalux') that must appear in evidence."""
+def entity_terms(query: str, is_known: Callable[[str], bool] | None = None) -> list[str]:
+    """Mid-question capitalised words (named entities such as 'Novalux') that must appear in evidence.
+
+    When the whole question is typed in Title Case or capitals, capitals say nothing about names, so only
+    words that `is_known` reports as absent from the corpus vocabulary are treated as entities.
+    """
     words = re.findall(r"[A-Za-z][A-Za-z\-]+", query)
+    long_words = [word for word in words[1:] if len(word) >= 5]
+    if len(long_words) > 1 and all(word[0].isupper() for word in long_words):
+        return [word.lower() for word in long_words if is_known is not None and not is_known(word.lower())]
     terms = []
     for index, word in enumerate(words):
         if index == 0 or len(word) < 5 or not word[0].isupper():
@@ -148,6 +157,11 @@ def candidate_statements(text: str, max_chars: int = 320) -> list[str]:
     return output
 
 
+def cut_penalty(statement: str) -> float:
+    ends_whole = re.search(r"[.!?][\"')\]]*$", statement) is not None
+    return CUT_START_PENALTY * statement[:1].islower() + CUT_END_PENALTY * (not ends_whole)
+
+
 def _lexical_score(query_terms: set[str], statement: str) -> float:
     terms = set(tokens(statement))
     if not query_terms:
@@ -156,7 +170,8 @@ def _lexical_score(query_terms: set[str], statement: str) -> float:
 
 
 def select_answer(query: str, results: Sequence, scorer: Scorer | None = None,
-                  term_weight: Callable[[str], float] | None = None) -> tuple[Selection | None, str]:
+                  term_weight: Callable[[str], float] | None = None,
+                  is_known: Callable[[str], bool] | None = None) -> tuple[Selection | None, str]:
     """Pick the statement that answers `query`, or return (None, reason) to abstain.
 
     `results` are RetrievalResult-like objects with a `.chunk` attribute.
@@ -164,7 +179,7 @@ def select_answer(query: str, results: Sequence, scorer: Scorer | None = None,
     if not results:
         return None, "no passages were retrieved"
     evidence_text = " ".join(item.chunk.text.lower() for item in results)
-    missing = [term for term in entity_terms(query) if term not in evidence_text]
+    missing = [term for term in entity_terms(query, is_known) if term not in evidence_text]
     if missing:
         return None, f"the question names {', '.join(missing)}, which does not appear in the retrieved passages"
 
@@ -199,7 +214,8 @@ def select_answer(query: str, results: Sequence, scorer: Scorer | None = None,
         threshold, ranking = LEXICAL_THRESHOLD, [r - 0.02 * (p[2] - 1) for r, p in zip(relevance, pool)]
     else:  # relevance gate on the cross-encoder; ranking adds rare-term coverage
         relevance, threshold = raw, RERANK_THRESHOLD
-        ranking = [r + COVERAGE_WEIGHT * weighted_coverage(p[0]) for r, p in zip(raw, pool)]
+        ranking = [r + COVERAGE_WEIGHT * weighted_coverage(p[0]) - cut_penalty(p[0])
+                   for r, p in zip(raw, pool)]
     allowed = [i for i in range(len(pool)) if relevance[i] >= threshold]
     if stems:  # the question's action (e.g. "chaired") must appear when any relevant statement has it
         with_predicate = [i for i in allowed if any(stem in pool[i][0].lower() for stem in stems)]

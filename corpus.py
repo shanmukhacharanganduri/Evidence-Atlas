@@ -49,10 +49,6 @@ class DocumentRecord:
     authority: str = ""
     origin: str = ""
 
-    @property
-    def searchable(self) -> bool:
-        return self.chunks > 0
-
 
 # ---------------------------------------------------------------------------
 # Registry
@@ -65,6 +61,27 @@ def load_registry(path: Path) -> dict[str, dict]:
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def pdf_paths(docs_dir: Path) -> list[Path]:
+    """Every PDF under `docs_dir`, in a stable order. The extension match ignores case on every platform."""
+    if not docs_dir.exists():
+        return []
+    return sorted(path for path in docs_dir.rglob("*") if path.suffix.lower() == ".pdf" and path.is_file())
+
+
+def corpus_stamp(docs_dir: Path, registry_path: Path | None = None) -> tuple:
+    """Cheap change detector: relative paths, sizes and modification times of everything that feeds the index."""
+    parts: list[tuple] = []
+    for path in pdf_paths(docs_dir):
+        try:
+            stat = path.stat()
+        except FileNotFoundError:  # removed while listing
+            continue
+        parts.append((path.relative_to(docs_dir).as_posix(), stat.st_size, stat.st_mtime_ns))
+    if registry_path is not None and registry_path.exists():
+        parts.append(("registry", registry_path.stat().st_mtime_ns))
+    return tuple(parts)
 
 
 def default_institution(source: str) -> str:
@@ -93,6 +110,14 @@ _FURNITURE = [
     re.compile(r"^\s*\d{1,4}\s*$"),
     re.compile(r"\b\d{1,2}[-/]\d{1,2}[-/]\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?\b"),
 ]
+
+
+# Characters that XML (DOCX) forbids and browsers render as boxes; some PDFs embed them in their text layer.
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
+
+
+def strip_control(text: str) -> str:
+    return _CONTROL.sub("", text)
 
 
 def _normalise_line(line: str) -> str:
@@ -231,10 +256,7 @@ def extract_document(path: Path, source: str) -> tuple[DocumentRecord, list[tupl
     try:
         reader = PdfReader(str(path))
         if reader.is_encrypted:
-            try:
-                reader.decrypt("")
-            except Exception:
-                pass
+            reader.decrypt("")  # many "encrypted" PDFs open with an empty password; the rest fail below and are recorded
         for number, pdf_page in enumerate(reader.pages, start=1):
             try:
                 raw.append(pdf_page.extract_text() or "")
@@ -252,15 +274,24 @@ def extract_document(path: Path, source: str) -> tuple[DocumentRecord, list[tupl
             pages.append((number, text))
         elif number not in record.error_pages:
             record.zero_text_pages.append(number)
-    if not pages:
-        record.status = "no_text"
-    elif record.error_pages:
-        record.status = "partial"
     return record, pages
 
 
-def _chunks_to_json(chunks: list[Chunk]) -> list[list]:
-    return [[c.id, c.text, c.page] for c in chunks]
+def _text_status(record: DocumentRecord, has_text: bool) -> str:
+    """Pages without text cannot be searched, so a document that has some is only partly searchable."""
+    if record.status == "error":
+        return "error"
+    if not has_text:
+        return "no_text"
+    return "partial" if record.error_pages or record.zero_text_pages else "ok"
+
+
+def _cached_document(entry: object) -> tuple[DocumentRecord, list] | None:
+    """Rebuild a cached record, or None when the entry is damaged or was written by another version."""
+    try:
+        return DocumentRecord(**entry["record"]), [(int(n), str(t)) for n, t in entry["pages"]]  # type: ignore[index]
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def load_corpus(docs_dir: Path, cache_dir: Path, registry_path: Path | None = None
@@ -273,29 +304,25 @@ def load_corpus(docs_dir: Path, cache_dir: Path, registry_path: Path | None = No
         stored = json.loads(manifest_path.read_text("utf-8"))
         if stored.get("parser_version") == PARSER_VERSION and stored.get("chunker") == [CHUNK_WORDS, OVERLAP_WORDS]:
             cached = stored.get("documents", {})
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         pass
 
-    paths = sorted(docs_dir.rglob("*.pdf")) if docs_dir.exists() else []
     documents: dict[str, dict] = {}
     records: list[DocumentRecord] = []
     chunks: list[Chunk] = []
-    for path in paths:
+    for path in pdf_paths(docs_dir):
         source = path.relative_to(docs_dir).as_posix()
         stat = path.stat()
         entry = cached.get(source)
-        if entry and entry.get("size") == stat.st_size and entry.get("mtime_ns") == stat.st_mtime_ns:
+        if entry and entry.get("size") == stat.st_size and entry.get("mtime_ns") == stat.st_mtime_ns and entry.get("sha256"):
             sha = entry["sha256"]
         else:
             sha = _file_sha256(path)
-        if entry and entry.get("sha256") == sha:
-            base = DocumentRecord(**{**entry["record"]})
-            pages = entry["pages"]
-        else:
-            base, extracted = extract_document(path, source)
-            base.sha256 = sha
-            pages = [[number, text] for number, text in extracted]
+        reusable = _cached_document(entry) if entry and entry.get("sha256") == sha else None
+        base, pages = reusable or extract_document(path, source)
+        pages = [(number, strip_control(text)) for number, text in pages]
         base.sha256 = sha
+        base.status = _text_status(base, bool(pages))
         record = apply_registry(base, registry)
         doc_chunks: list[Chunk] = []
         for number, text in pages:

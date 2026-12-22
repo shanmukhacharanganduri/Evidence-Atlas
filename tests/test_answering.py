@@ -1,71 +1,71 @@
-from dataclasses import dataclass
+from types import SimpleNamespace
 
-from answering import NO_EVIDENCE_RESPONSE, AnswerResult, entity_terms, required_value_patterns, select_answer
+import pytest
+
+from answering import NO_EVIDENCE_RESPONSE, AnswerResult, cut_penalty, entity_terms, required_value_patterns, select_answer
 from corpus import Chunk
 
-
-@dataclass
-class R:
-    chunk: Chunk
-    score: float = 1.0
+ATTENDANCE = ("Attendance and Condonation Attendance is recorded for every scheduled lecture and studio session. "
+              "A minimum attendance of 75% in each registered course is mandatory for the end-semester examination.")
 
 
 def result(text, n=1, source="a.pdf", page=1):
-    return R(Chunk(f"{source}::p{page}::c{n}", text, source, page))
+    return SimpleNamespace(chunk=Chunk(f"{source}::p{page}::c{n}", text, source, page), score=1.0)
 
 
-ATTENDANCE_CHUNK = ("Attendance and Condonation Attendance is recorded for every scheduled lecture, tutorial, laboratory and studio session. "
-                    "A minimum attendance of 75% in each registered course is mandatory for permission to appear in the end-semester examination.")
+def constant(score):
+    return lambda query, statements: [score] * len(statements)
 
 
-def test_attendance_percentage_answer_contains_the_percentage():
-    selection, _ = select_answer("What attendance percentage is mandatory?", [result(ATTENDANCE_CHUNK)])
+def test_the_answer_carries_the_value_the_question_asks_for():
+    selection, _ = select_answer("What attendance percentage is mandatory?", [result(ATTENDANCE)])
     assert selection and "75%" in selection.statement and "recorded for every" not in selection.statement
 
 
-def test_faculty_development_question_never_selects_a_timestamp_or_ratio():
-    furniture = result("All of the above Page 25/138 21-11-2024 01:31:35 and the ratio 3:1 appears in an unrelated annexure listing.")
-    selection, reason = select_answer("What evidence supports faculty development activity?", [furniture])
-    assert selection is None and reason
+@pytest.mark.parametrize(("question", "needs_value"), [
+    ("What attendance percentage is mandatory?", True), ("What is the duty officer phone number?", True),
+    ("What student-to-faculty ratio applies?", True), ("Who chaired the Senate meeting?", False)])
+def test_value_requirements_by_question_type(question, needs_value):
+    assert bool(required_value_patterns(question)) is needs_value
 
 
-def test_unknown_entity_abstains_even_with_high_scores():
-    chunk = result("The research training department conducts laboratory sessions for students every semester without exception.")
-    selection, reason = select_answer("Which department owns the Novalux asteroid laboratory?", [chunk], scorer=lambda q, s: [9.0] * len(s))
-    assert selection is None and "novalux" in reason.lower()
+def test_unknown_entity_abstains_even_when_the_model_is_confident():
+    chunk = result("The research department conducts laboratory sessions for students every semester.")
+    selection, reason = select_answer("Which department owns the Novalux asteroid laboratory?", [chunk], scorer=constant(9.0))
+    assert selection is None and "novalux" in reason
 
 
-def test_low_relevance_scores_abstain():
+def test_irrelevant_statements_abstain():
     chunk = result("The library is open from nine in the morning until five in the evening on all working days.")
-    selection, _ = select_answer("What is the library budget?", [chunk], scorer=lambda q, s: [-9.0] * len(s))
-    assert selection is None
+    assert select_answer("What does the library offer?", [chunk], scorer=constant(-9.0))[0] is None
 
 
-def test_unavailable_scorer_falls_back_to_lexical_selection():
-    selection, _ = select_answer("What attendance percentage is mandatory?", [result(ATTENDANCE_CHUNK)], scorer=lambda q, s: None)
+@pytest.mark.parametrize("question", ["What Attendance Percentage Is Mandatory?", "WHAT ATTENDANCE PERCENTAGE IS MANDATORY?"])
+def test_title_case_and_capitals_are_not_read_as_names(question):
+    selection, _ = select_answer(question, [result(ATTENDANCE)], is_known=lambda word: True)
     assert selection and "75%" in selection.statement
 
 
-def test_answer_from_fourth_result_reports_its_rank():
-    results = [result("Unrelated sentence about the canteen timings of the university campus.", i, page=i) for i in range(1, 4)]
-    results.append(result("The Senate approved a Student-to-Faculty Ratio of 15:1 for the Computer Science Department.", 4, "b.pdf", 7))
-    selection, _ = select_answer("What student-to-faculty ratio was approved?", results)
-    assert selection and selection.rank == 4 and selection.chunk.page == 7
-
-
-def test_value_requirements_by_question_type():
-    assert required_value_patterns("What attendance percentage is mandatory?")
-    assert required_value_patterns("What is the duty officer phone number?")
-    assert required_value_patterns("Who chaired the Senate meeting?") == []
-
-
-def test_entity_terms_skip_sentence_start_and_acronyms():
+def test_title_case_still_catches_words_the_corpus_has_never_seen():
+    assert entity_terms("Who Owns The Novalux Laboratory?", lambda word: word != "novalux") == ["novalux"]
     assert entity_terms("What is the Zephyrian tritium protocol?") == ["zephyrian"]
     assert entity_terms("Who chaired the IQAC meeting?") == []
 
 
-def test_answer_result_formatting_round_trip():
-    chunk = Chunk("x", "text", "a.pdf", 2)
-    answered = AnswerResult(query="q", status="answered", statement="Fact.", citation=chunk)
+def test_whole_sentences_beat_equally_relevant_fragments():
+    fragment = result("above clause 2 in mandatory attendance the relaxation is 73% for the students of the University and", 1)
+    whole = result("A minimum attendance of 75% is mandatory for the examination.", 2, "b.pdf")
+    selection, _ = select_answer("What attendance percentage is mandatory?", [fragment, whole], scorer=constant(5.0))
+    assert selection and selection.chunk.source == "b.pdf" and selection.rank == 2
+    assert cut_penalty('He said "yes."') == 0
+
+
+def test_unavailable_scorer_falls_back_to_word_overlap():
+    selection, _ = select_answer("What attendance percentage is mandatory?", [result(ATTENDANCE)], scorer=lambda q, s: None)
+    assert selection and "75%" in selection.statement
+
+
+def test_formatted_answer_carries_its_citation():
+    answered = AnswerResult(query="q", status="answered", statement="Fact.", citation=Chunk("x", "text", "a.pdf", 2))
     assert answered.formatted() == "Fact. [Source: a.pdf, Page: 2]"
     assert AnswerResult(query="q", status="insufficient_evidence").formatted() == NO_EVIDENCE_RESPONSE

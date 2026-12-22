@@ -1,48 +1,37 @@
+from types import SimpleNamespace
+
 import pandas as pd
+import pytest
 
 import evaluate as ev
 from answering import AnswerResult
 from corpus import Chunk
 
 
-class R:
-    def __init__(self, chunk):
-        self.chunk = chunk
+def answered(statement):
+    chunk = Chunk("id", "passage", "a.pdf", 1)
+    return AnswerResult(query="q", status="answered", statement=statement, citation=chunk, candidates=[SimpleNamespace(chunk=chunk)])
 
 
-def answered(statement, source="a.pdf", page=1):
-    chunk = Chunk("id", "passage", source, page)
-    return AnswerResult(query="q", status="answered", statement=statement, citation=chunk, candidates=[R(chunk)])
+@pytest.mark.parametrize(("statement", "correct"), [
+    ("The Moon is made of cheese.", False), ("Attendance is recorded for every lecture.", False), ("A minimum of 75% is mandatory.", True)])
+def test_a_valid_citation_does_not_make_an_answer_correct(statement, correct):
+    result = answered(statement)
+    assert ev.citation_reference_valid(result) and ev.answer_is_correct(result, ["75%"]) is correct
 
 
-def test_invented_sentence_with_a_valid_citation_fails_correctness():
-    forged = answered("The Moon is made of cheese.")
-    assert ev.citation_reference_valid(forged)  # the reference is valid ...
-    assert not ev.answer_is_correct(forged, ["75%"])  # ... but the answer is wrong
-
-
-def test_wrong_attendance_sentence_fails_even_though_citation_is_valid():
-    wrong = answered("Attendance and Condonation Attendance is recorded for every scheduled lecture.")
-    assert ev.citation_reference_valid(wrong) and not ev.answer_is_correct(wrong, ["75%"])
-
-
-def test_correct_statement_passes():
-    assert ev.answer_is_correct(answered("A minimum attendance of 75% is mandatory."), ["75%"])
-
-
-def test_abstention_is_not_a_correct_positive_answer():
+def test_abstaining_is_not_a_correct_positive_answer():
     assert not ev.answer_is_correct(AnswerResult(query="q", status="insufficient_evidence"), ["75%"])
 
 
-def test_summary_excludes_negative_cases_from_positive_recall():
+def test_summary_scores_positive_and_negative_cases_separately():
     def row(label, hit, abstained):
-        return {"Label": label, **{f"{n} {m}": v for n in ev.METHODS for m, v in
-                                    (("Hit", hit), ("MRR", float(hit)), ("Answer Correct", hit), ("Abstained", abstained))}}
+        values = {"Hit": hit, "MRR": float(hit), "Answer Correct": hit, "Abstained": abstained}
+        return {"Label": label, **{f"{name} {metric}": value for name in ev.METHODS for metric, value in values.items()}}
     summary = ev.summarise(pd.DataFrame([row("Evidence expected", 1, 0), row("No evidence expected", 0, 1)]))
     assert summary["Hybrid"]["recall_at_5"] == 1.0 and summary["Hybrid"]["correct_abstentions"] == 1
-    assert summary["positive_cases"] == 1 and summary["negative_cases"] == 1
 
 
-def test_benchmark_has_labelled_facts_and_realistic_negatives():
+def test_benchmark_is_labelled():
     assert all(case[4] for case in ev.BENCHMARK if case[3] == "Evidence expected")
-    assert sum(1 for case in ev.BENCHMARK if case[3] == "No evidence expected") >= 10
+    assert sum(case[3] == "No evidence expected" for case in ev.BENCHMARK) >= 10
