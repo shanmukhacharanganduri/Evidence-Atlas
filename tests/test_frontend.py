@@ -32,9 +32,15 @@ def contrast(first: str, second: str) -> float:
 
 @pytest.mark.parametrize("theme", [LIGHT, DARK], ids=["light", "dark"])
 def test_text_meets_wcag_aa(theme):
-    pairs = [(text, surface) for text in ("ink", "pencil", "red") for surface in ("desk", "sheet")]
-    pairs += [("on-marker", "marker"), ("on-action", "action"), ("on-folder", "folder"), ("ink", "hover")]
+    text = ("text", "muted", "link", "bad")
+    pairs = [(colour, surface) for colour in text for surface in ("paper", "side", "selected")]
+    pairs += [("text", "hover"), ("muted", "hover"), ("on-action", "action")]
     assert not [pair for pair in pairs if contrast(theme[pair[0]], theme[pair[1]]) < 4.5]
+
+
+@pytest.mark.parametrize("theme", [LIGHT, DARK], ids=["light", "dark"])
+def test_control_borders_and_status_marks_are_visible(theme):
+    assert not [name for name in ("edge", "good", "warn", "bad") if contrast(theme[name], theme["paper"]) < 3]
 
 
 def test_system_dark_theme_matches_the_explicit_one():

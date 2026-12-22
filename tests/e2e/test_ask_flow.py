@@ -30,13 +30,36 @@ def test_answer_opens_the_cited_page_with_the_statement_marked(app):
     expect(viewer).to_be_hidden()
 
 
-def test_cited_page_is_shown_beside_the_answer(app):
+def test_cited_page_opens_beside_the_answer_on_wide_screens(app):
+    app.set_viewport_size({"width": 1440, "height": 900})
     app.locator("#scope").select_option("KMIT")
     ask(app)
-    sheet = app.get_by_role("button", name="Open page 1 of")
-    expect(sheet.locator("img")).to_be_visible()
-    sheet.click()
-    expect(app.get_by_role("dialog").get_by_role("img", name="page 1")).to_be_visible()
+    reader = app.get_by_role("dialog")
+    expect(reader.get_by_role("img", name="page 1")).to_be_visible()
+    expect(app.get_by_role("button", name="Open cited page")).to_have_attribute("aria-current", "true")
+    ask(app, "Which department owns the Novalux asteroid laboratory?")  # the page behind an old answer must not stay
+    expect(reader).to_be_hidden()
+
+
+def test_reader_covers_the_page_on_small_screens_and_follows_a_resize(app):
+    app.set_viewport_size({"width": 1000, "height": 800})
+    ask(app)
+    expect(app.locator(".answer-text")).to_be_visible()
+    expect(app.get_by_role("dialog")).to_be_hidden()  # nothing covers the answer until it is asked for
+    app.get_by_role("button", name="Open cited page").click()
+    expect(app.locator("#viewer:modal")).to_be_visible()
+    app.set_viewport_size({"width": 1440, "height": 900})
+    expect(app.locator("#viewer.docked")).to_be_visible()
+    expect(app.locator("#viewer:modal")).to_have_count(0)
+    app.keyboard.press("Escape")
+    expect(app.get_by_role("dialog")).to_be_hidden()
+
+
+def test_start_page_questions_and_institutions_work(app):
+    app.locator("#institutions").get_by_role("button", name="NGIT").click()
+    expect(app.locator("#scope")).to_have_value("NGIT")
+    app.get_by_role("button", name="What attendance percentage is mandatory?").click()
+    expect(app.locator(".answer-text")).to_contain_text("65%")
 
 
 def test_answers_have_links_and_work_with_browser_history(app, url):
@@ -61,13 +84,13 @@ def test_answers_have_links_and_work_with_browser_history(app, url):
 def test_recent_questions_can_be_repeated_and_cleared(app):
     ask(app)
     expect(app.locator(".answer-text")).to_be_visible()
-    app.get_by_role("button", name="Clear", exact=True).click()
+    app.get_by_role("button", name="New question").click()
     expect(app.locator(".answer-text")).to_have_count(0)
-    recent = app.get_by_role("region", name="Asked recently")
-    recent.get_by_role("button", name=QUESTION).click()
+    recent = app.get_by_role("region", name="Recent questions")
+    recent.get_by_role("link", name=QUESTION).click()
     expect(app.locator(".answer-text")).to_be_visible()
-    app.get_by_role("button", name="Clear", exact=True).click()
-    recent.get_by_role("button", name="Clear this list").click()
+    app.get_by_role("button", name="New question").click()
+    recent.get_by_role("button", name="Clear list").click()
     expect(recent).to_be_hidden()
 
 

@@ -1,11 +1,11 @@
-// Ask view: question, answer, evidence, recent questions.
-import { $, api, canSearch, copyText, errorNotice, esc, fileName, highlight, pageImage, scopeLabel, setBusy, state, store } from "./util.js";
+// Ask view: start page, question, answer and evidence.
+import { remember } from "./recent.js";
+import { $, api, canSearch, copyText, errorNotice, esc, fileName, highlight, icon, pageLabel, plural, scopeLabel, setBusy, state, wide } from "./util.js";
 
-const RECENT_LIMIT = 6;
 let shown = null; // { question, scope } of the answer on screen or on its way
 let controller = null;
 let answer = null;
-let sheetUrl = ""; // object URL of the page shown beside the answer
+let listed = null; // index version of the institutions on the start page
 
 const link = (question, scope) => `#ask?${new URLSearchParams({ q: question, scope })}`;
 
@@ -14,11 +14,12 @@ export function show(params) {
   const question = (params.get("q") || "").trim();
   if (!question) {
     if (shown) reset();
+    listInstitutions();
     return;
   }
   const wanted = params.get("scope");
   const scope = state.status.institutions.includes(wanted) ? wanted : scopeLabel();
-  if (shown?.question === question && shown.scope === scope) return;
+  if (shown?.question === question && shown.scope === scope) return showPage(); // back from another view
   if (scope !== scopeLabel()) {
     state.scope = scope;
     $("#scope").value = scope;
@@ -54,10 +55,10 @@ async function run(question, scope) {
   controller?.abort(); // a newer question replaces one still in progress
   const mine = controller = new AbortController();
   shown = { question, scope };
-  $('.tabs a[data-view="ask"]').href = link(question, scope);
+  $('.nav a[data-view="ask"]').href = link(question, scope);
   const result = $("#result");
   result.setAttribute("aria-busy", "true");
-  $("#starters").hidden = true;
+  setStart(false);
   result.innerHTML = `<p class="working" role="status">Searching ${esc(scope === state.status.all_institutions ? "all institutions" : scope)}…</p>`;
   setBusy($("#ask-btn"), "Asking…");
   try {
@@ -65,7 +66,8 @@ async function run(question, scope) {
     if (mine !== controller) return;
     answer = response;
     result.innerHTML = render(answer);
-    if (answer.status === "answered") showSheet(answer, mine.signal);
+    if (answer.status === "answered") showPage();
+    else closePage();
     $("#ask-live").textContent = answer.status === "answered"
       ? `Answer found: ${answer.statement} Source: ${answer.citation.source}, page ${answer.citation.page}.`
       : answer.status === "processing_error" ? "The search failed." : "The records do not answer this.";
@@ -86,30 +88,53 @@ function reset() {
   controller?.abort();
   controller = null;
   shown = answer = null;
-  $('.tabs a[data-view="ask"]').href = "#ask";
+  $('.nav a[data-view="ask"]').href = "#ask";
   $("#question").value = "";
   $("#result").innerHTML = "";
-  $("#starters").hidden = false;
+  setStart(true);
+  closePage();
   $("#result").setAttribute("aria-busy", "false");
   if ($("#ask-btn").dataset.busy) setBusy($("#ask-btn"));
 }
 
-// ------------------------------------------------------------------ recent questions
+// ------------------------------------------------------------------ start page
 
-function recent() {
+function setStart(visible) {
+  $("#start").hidden = !visible;
+  $("#ask-title").classList.toggle("sr-only", !visible);
+}
+
+async function listInstitutions() {
+  if (listed === state.status.index_version) return markScope();
   try {
-    const saved = JSON.parse(store.get("recent") || "[]");
-    return Array.isArray(saved) ? saved.filter((q) => typeof q === "string").slice(0, RECENT_LIMIT) : [];
-  } catch { return []; }
+    const documents = await api("/api/documents");
+    listed = state.status.index_version;
+    $("#institutions").innerHTML = state.status.institutions.filter((name) => name !== state.status.all_institutions).map((name) => {
+      const held = documents.filter((d) => d.institution === name);
+      return `<li><button type="button" data-scope="${esc(name)}"><span>${esc(name)}</span><span>${plural(held.length, "document")}</span></button></li>`;
+    }).join("");
+    markScope();
+  } catch (error) {
+    $("#institutions").innerHTML = `<li>${errorNotice(error.message)}</li>`;
+  }
 }
-function remember(question) {
-  store.set("recent", JSON.stringify([question, ...recent().filter((q) => q.toLowerCase() !== question.toLowerCase())].slice(0, RECENT_LIMIT)));
-  renderRecent();
+function markScope() {
+  document.querySelectorAll("[data-scope]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.scope === scopeLabel())));
 }
-function renderRecent() {
-  const questions = recent();
-  $("#recent").hidden = !questions.length;
-  $("#recent-list").innerHTML = questions.map((q) => `<li><button type="button" class="question">${esc(q)}</button></li>`).join("");
+
+// ------------------------------------------------------------------ cited page
+
+/** On wide screens the cited page opens beside the answer without being asked for. */
+async function showPage() {
+  if (!wide.matches || answer?.status !== "answered") return;
+  const mine = answer;
+  const { openViewer } = await import("./viewer.js");
+  if (mine !== answer || $("#view-ask").hidden) return;
+  const { source, page } = mine.citation;
+  openViewer({ open: source, page, statement: mine.statement, terms: mine.terms.join(",") }, { quiet: true });
+}
+function closePage() {
+  if ($("#viewer").open) $("#viewer").close();
 }
 
 // ------------------------------------------------------------------ rendering
@@ -126,66 +151,39 @@ function render(a) {
   const others = a.candidates.filter((c) => !c.used).slice(0, found ? 3 : 4);
   const passages = others.length ? `
     <section class="passages" aria-labelledby="passages-title">
-      <h2 id="passages-title">${found ? "Also found, not used" : "Closest passages"}</h2>
+      <h2 id="passages-title">${found ? "Other passages found" : "Closest passages"}</h2>
       ${others.map((item) => passage(item, a.terms)).join("")}
     </section>` : "";
   if (!found) {
-    return `${notices}
-      <div class="no-answer">
+    return `
+      <div class="answer">
         <h2>The records do not answer this</h2>
         <p>${a.reason ? `Reason: ${esc(a.reason)}.` : ""} Try a narrower question or another institution. Scanned files cannot be searched; the Corpus page lists them.</p>
-        <button class="btn" type="button" id="clear-btn">Ask something else</button>
+        <div class="actions"><button class="btn" type="button" id="clear-btn">New question</button></div>
+        ${notices}
       </div>${passages}`;
   }
   const c = a.citation;
   return `
-    <div class="finding-split">
-      <div>
-        <blockquote class="answer-text"><mark>${esc(a.statement)}</mark></blockquote>
-        <p class="source"><b>${esc(fileName(c.source))}</b>, page ${c.page}<br>${esc(c.institution)}${c.synthetic ? ". Demonstration document, not a real record." : ""}</p>
-        <div class="actions">
-          <button class="btn primary" ${openAttributes(c.source, c.page, a.terms, a.statement)}>Open cited page</button>
-          <button class="btn" type="button" id="copy-btn">Copy with citation</button>
-          <button class="btn plain" type="button" id="clear-btn">Clear</button>
-        </div>
-        ${notices}
+    <div class="answer">
+      <blockquote class="answer-text">${esc(a.statement)}</blockquote>
+      <button class="cite" ${openAttributes(c.source, c.page, a.terms, a.statement)} aria-label="Open cited page: ${esc(fileName(c.source))}, page ${c.page}">
+        ${icon("file")}<span><b>${esc(fileName(c.source))}</b><span>Page ${c.page}, ${esc(c.institution)}</span></span></button>
+      ${c.synthetic ? '<p class="notice">This is a demonstration document, not a real record.</p>' : ""}
+      ${notices}
+      <div class="actions">
+        <button class="btn" type="button" id="copy-btn">Copy with citation</button>
+        <button class="btn" type="button" id="clear-btn">New question</button>
       </div>
-      <figure class="sheet-figure">
-        <button class="sheet" id="sheet" ${openAttributes(c.source, c.page, a.terms, a.statement)} aria-label="Open page ${c.page} of ${esc(fileName(c.source))}"></button>
-        <figcaption id="sheet-caption">Read it in context before relying on it.</figcaption>
-      </figure>
-      ${passages}
-    </div>`;
-}
-
-/** Put the cited page beside the answer, moved so the marked sentence is in view. */
-async function showSheet(a, signal) {
-  const { source, page } = a.citation;
-  try {
-    const shot = await pageImage({ source, page, statement: a.statement, terms: a.terms.join(",") }, signal);
-    URL.revokeObjectURL(sheetUrl);
-    sheetUrl = shot.url;
-    const image = new Image();
-    image.alt = "";
-    image.src = shot.url;
-    await image.decode();
-    const sheet = $("#sheet");
-    if (signal.aborted || !sheet) return;
-    sheet.replaceChildren(image);
-    sheet.scrollTop = shot.position * image.offsetHeight - sheet.clientHeight * 0.3;
-  } catch (error) {
-    if (!signal.aborted && $("#sheet-caption")) $("#sheet-caption").textContent = `The page could not be shown. ${error.message}`;
-  }
+    </div>${passages}`;
 }
 
 function passage(item, terms) {
   return `
     <article class="passage">
+      <button class="link page-link" title="${esc(item.source)}" ${openAttributes(item.source, item.page, terms)}>${pageLabel(item.source, item.page)}</button>
       <p class="passage-text">${highlight(item.text, terms)}</p>
-      <div class="passage-foot">
-        <button class="link" ${openAttributes(item.source, item.page, terms)}>${esc(fileName(item.source))}, page ${item.page}</button>
-        ${item.text.length > 260 ? '<button class="link quiet" type="button" data-expand aria-expanded="false">Show more</button>' : ""}
-      </div>
+      ${item.text.length > 260 ? '<button class="link quiet" type="button" data-expand aria-expanded="false">Show more</button>' : ""}
     </article>`;
 }
 
@@ -194,10 +192,18 @@ function passage(item, terms) {
 $("#ask-form").addEventListener("submit", submit);
 $("#question").addEventListener("input", clearError);
 $("#view-ask").addEventListener("click", (e) => {
-  const chip = e.target.closest(".question");
-  if (chip) {
-    $("#question").value = chip.textContent;
+  const example = e.target.closest("[data-question]");
+  if (example) {
+    $("#question").value = example.dataset.question;
     submit();
+    return;
+  }
+  const institution = e.target.closest("[data-scope]");
+  if (institution) { // choosing the selected institution again returns to all of them
+    const name = institution.dataset.scope;
+    $("#scope").value = name === scopeLabel() ? state.status.all_institutions : name;
+    $("#scope").dispatchEvent(new Event("change"));
+    $("#question").focus();
     return;
   }
   const expand = e.target.closest("[data-expand]");
@@ -211,10 +217,6 @@ $("#view-ask").addEventListener("click", (e) => {
   } else if (e.target.closest("#clear-btn")) {
     location.hash = "#ask";
     $("#question").focus();
-  } else if (e.target.closest("#recent-clear")) {
-    store.set("recent", "[]");
-    renderRecent();
-    $("#question").focus();
   }
 });
-renderRecent();
+document.addEventListener("atlas:scope", markScope);

@@ -7,5 +7,5 @@ try {
 
 const font = document.createElement("link");
 font.rel = "stylesheet";
-font.href = "https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..700&family=Martel:wght@400;700&display=swap";
+font.href = "https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&display=swap";
 document.head.append(font);

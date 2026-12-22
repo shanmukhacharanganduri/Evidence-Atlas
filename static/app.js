@@ -1,5 +1,6 @@
 // Evidence Atlas shell: navigation, index status and appearance. Plain ES modules, no build step.
 // Each view lives in its own module, loaded the first time it is opened.
+import { renderRecent } from "./recent.js";
 import { $, $$, api, canSearch, download, esc, publishStatus, ready, scopeLabel, state, store } from "./util.js";
 
 const VIEWS = {
@@ -23,13 +24,15 @@ async function route() {
   const { view, params } = parseHash();
   if (view !== currentView) {
     currentView = view;
+    if ($("#viewer").open) $("#viewer").close(); // its page belongs to the view being left
     $$(".view").forEach((section) => { section.hidden = section.dataset.view !== view; });
-    $$(".tabs a").forEach((link) => {
+    $$(".nav a").forEach((link) => {
       if (link.dataset.view === view) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
     document.title = view === "ask" ? "Evidence Atlas" : `${view[0].toUpperCase()}${view.slice(1)} · Evidence Atlas`;
-    window.scrollTo(0, 0);
+    window.scrollTo(0, 0); // small screens scroll the page, larger ones the work area
+    $("#main").scrollTop = 0;
   }
   if (focusQuestion) $("#question").focus();
   focusQuestion = false;
@@ -63,6 +66,7 @@ function renderStatus(s) {
     banner.textContent = "None of the PDFs contain searchable text. Add some on the Corpus page.";
   }
   banner.hidden = canSearch();
+  $("#index-status").textContent = s.state === "ready" ? `${s.searchable} of ${s.documents} documents searchable` : s.state === "loading" ? "Building the index…" : "Index unavailable";
 }
 
 async function retry() {
@@ -114,6 +118,7 @@ function cycleTheme() {
 // ------------------------------------------------------------------ wiring
 
 applyTheme(savedTheme());
+renderRecent();
 $("#theme-btn").addEventListener("click", cycleTheme);
 window.addEventListener("hashchange", route);
 $(".skip").addEventListener("click", (e) => { e.preventDefault(); $("#main").focus(); }); // the hash belongs to the router
@@ -129,7 +134,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (currentView === "ask") return $("#question").focus();
     focusQuestion = true;
-    location.hash = $('.tabs a[data-view="ask"]').hash;
+    location.hash = $('.nav a[data-view="ask"]').hash;
   }
 });
 

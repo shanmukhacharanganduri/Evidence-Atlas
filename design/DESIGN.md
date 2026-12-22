@@ -1,43 +1,35 @@
 # Evidence Atlas interface
 
 For accreditation reviewers and IQAC staff who read institutional records and must show which page supports each claim.
+They compare a list of claims with the pages behind them for long stretches, so the interface is a calm workspace.
 
-## The idea
-The tool does what a reviewer does with paper: find the sentence, mark it, keep the page beside it.
-Three rules follow, and everything else stays quiet.
+## Structure
+Three columns: **sidebar**, **work area**, **page reader**.
 
-1. **Yellow means evidence.** The marker colour appears only on found evidence: the answer, "Located" criteria and the
-   coverage strip. The active question field and skip link borrow it for focus. It is never decoration or a button colour.
-2. **Serif means quoted.** Martel is used only for words taken from a document. The interface itself speaks in Anek Latin.
-3. **The page is the proof.** An answer is shown beside the real cited page, scrolled to the marked sentence.
+- The reader is the point of the layout. Any citation, passage, criterion or file opens its page beside the list, and the
+  row it came from stays marked. An answer opens its page by itself. From 1200px the reader is docked; below that it is
+  a panel over the page that opens only when asked for.
+- The sidebar holds the four views, the institution every search uses, and recent questions. At 860px and below it becomes a
+  header, and the views move to a bar at the bottom.
+- The start page is useful before anything is typed: common questions, and the institutions with their document counts.
+- The work area reacts to its own width (a container query), so tables turn into stacked rows on phones and also when the
+  reader takes up space.
 
-## Colour (`static/app.css`, light / dark)
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| desk | #E3E7ED | #18203A | Page background |
-| sheet | #FFFFFF | #222C4B | Registers and fields |
-| ink | #1B2440 | #E8ECF7 | Text, focus outline |
-| pencil | #4C5670 | #A9B3CE | Secondary text, control borders |
-| marker | #FFE14A | #FFE14A | Evidence only |
-| red | #A6231B | #FFA69C | Errors and rejected evidence |
+## Colour (`static/app.css`)
+Neutral greys. Colour always carries a meaning: blue is something to open or what is open now, green, amber and red are
+status, and yellow is only the marked sentence on a page. The main action on a view is the one solid black (or, in the
+dark theme, white) button. Contrast is checked in `tests/test_frontend.py`.
 
-Contrast is checked in `tests/test_frontend.py` (WCAG AA for text). A status is always a word; its style only repeats it.
+A status is a shape and a word: filled circle (located), half circle (partial), ring (not found), square (problem),
+tick (verified by a person).
 
 ## Type
-Anek Latin, 17px body; page titles 40px, bold and slightly widened. Martel for quotations: 25px for the answer, 15.5px in
-lists. Sentence case throughout. Numbers in columns use tabular figures.
+Instrument Sans throughout. Body 15px, page titles 24px, the answer 21px, secondary text 13 to 14px. Weights 400, 500 and
+600. Sentence case. Figures that are compared use tabular numerals.
 
-## Layout
-- A dark folder edge holds the four views as tabs that open onto the desk, so every view is one tap away at any width.
-- Ask: the question on a ruled line, then the marked answer on the left and its page on the right (stacked below 1000px).
-- Coverage: one strip cell per criterion. Full yellow is located, a yellow foot is partial, empty is missing, and an ink
-  underline means a person has checked it. Cells jump to the row below.
-- Corpus: one register grouped by institution, because that is how the files are held.
-- Below 720px register rows read top to bottom instead of scrolling sideways. Touch targets are at least 44px.
-
-## Motion
-One moment: the marker draws across the answer. The page viewer slides in when opened. Both stop under reduced motion.
-
-## Avoid
-Cards around everything, pill badges, icons beside labels, small capitals above headings, monospace for metadata,
-strings joined with dots, placeholder shimmer, and text that describes the tool instead of helping someone use it.
+## Rules
+- Separate rows with one thin line. No boxes around content; the citation is the one bordered object, because it is a file.
+- Shadows only on dialogs, which really are above the page.
+- Long file names are cut on one line; page numbers never are.
+- No decorative motion.
+- Say what happened and what to do next. Do not describe the tool.

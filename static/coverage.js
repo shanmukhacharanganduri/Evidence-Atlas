@@ -1,20 +1,21 @@
 // Coverage view: evidence per accreditation criterion, human review decisions and evidence pack exports.
-import { $, api, errorNotice, esc, fileName, plural, scopeLabel, setBusy, state, stateText, store, toast } from "./util.js";
+import { $, api, errorNotice, esc, fileName, filterTabs, pageLabel, plural, scopeLabel, setBusy, state, stateText, store, toast, wide } from "./util.js";
 
 const body = $("#coverage-body");
 const button = $("#coverage-btn");
 const dialog = $("#review");
 const payloads = new Map(); // scope -> coverage payload for the current index
 const FILTERS = {
-  "": ["All criteria", () => true],
+  "": ["All", () => true],
   located: ["Located", (r) => r["Evidence strength"] === "Located"],
-  partial: ["Partial match", (r) => r["Evidence strength"] === "Partial match"],
-  none: ["No evidence located", (r) => !r.source],
+  partial: ["Partial", (r) => r["Evidence strength"] === "Partial match"],
+  none: ["Not found", (r) => !r.source],
   awaiting: ["Awaiting review", (r) => awaiting(r)],
   followup: ["Needs follow-up", (r) => r.Review === "Needs follow-up"],
 };
 const DECISION_STATE = { Verified: "done", "Needs follow-up": "partial", Rejected: "bad" };
 const STRENGTH_STATE = { Located: "found", "Partial match": "partial" };
+const INTRO = $("#coverage-sub").textContent;
 let filter = "";
 let runningScope = null;
 let reviewing = null; // { scope, row }
@@ -57,6 +58,7 @@ function renderProgress(scope) {
 
 function render(payload) {
   if (!payload) {
+    $("#coverage-sub").textContent = INTRO;
     body.innerHTML = `<div class="empty"><h2>No review yet for ${esc(scopeLabel())}</h2>
       <p>A review looks for a supporting sentence for each of the ${state.status.criteria} criteria. You then check each one and export the pack.</p></div>`;
     return;
@@ -64,67 +66,47 @@ function render(payload) {
   const { rows, gaps, alerts, scope } = payload;
   const count = (name) => rows.filter(FILTERS[name][1]).length;
   const file = (format) => `/api/coverage/export.${format}?${esc(new URLSearchParams({ scope }))}`;
+  $("#coverage-sub").textContent = `${count("located")} of ${rows.length} criteria have a supporting sentence, and ${rows.length - count("awaiting")} of ${rows.length} have been checked by a person.`
+    + (gaps.length ? ` ${plural(gaps.length, "document")} could not be searched because ${gaps.length === 1 ? "it has" : "they have"} no text, so missing evidence may be there.` : "");
   body.innerHTML = `
-    <p class="summary"><b>${count("located")} of ${rows.length}</b> criteria have a supporting sentence. <b>${rows.length - count("awaiting")} of ${rows.length}</b> have been checked by a person.</p>
-    <div class="strip" role="group" aria-label="Go to a criterion">${rows.map((r, i) => {
-      const found = STRENGTH_STATE[r["Evidence strength"]] || "none";
-      return `<button type="button" class="${found}${awaiting(r) ? "" : " checked"}" data-jump="${i}" title="${esc(r.Criterion)}"
-        aria-label="${esc(r.Criterion)}: ${esc(r["Evidence strength"])}, ${esc(r.Review)}">${i + 1}</button>`;
-    }).join("")}</div>
-    ${gaps.length ? `<p class="notice">${plural(gaps.length, "document")} here cannot be searched because ${gaps.length === 1 ? "it has" : "they have"} no text. A missing sentence may simply be in one of them.</p>` : ""}
-    <div class="bar">
-      <div class="field inline"><label for="coverage-filter">Show</label>
-        <select id="coverage-filter">${Object.entries(FILTERS).map(([key, [label]]) => `<option value="${key}"${key === filter ? " selected" : ""}>${label} (${count(key)})</option>`).join("")}</select></div>
-      <div class="actions" role="group" aria-label="Export evidence pack"><span>Export as</span>
-        ${["docx", "pdf", "csv"].map((f) => `<button class="btn" type="button" data-download="${file(f)}">${f.toUpperCase()}</button>`).join("")}</div>
+    <div class="bar">${filterTabs(FILTERS, filter, rows)}
+      <div class="actions export" role="group" aria-label="Export evidence pack"><span>Export</span>
+        ${["docx", "pdf", "csv"].map((f) => `<button class="btn small" type="button" data-download="${file(f)}">${f.toUpperCase()}</button>`).join("")}</div>
     </div>
     <div id="coverage-rows"></div>
     ${alerts.length ? `<details class="alerts"><summary>${plural(alerts.length, "conflict")} to look at</summary>
       <p>Rules that appear with different values inside one institution. They may be separate cases or a real conflict.</p>
       <ul>${alerts.map((a) => `<li><b>${esc(a.institution)}</b><br>${esc(a.message)}</li>`).join("")}</ul></details>` : ""}`;
-  $("#coverage-filter").addEventListener("change", (e) => { filter = e.target.value; renderRows(rows); });
   renderRows(rows);
 }
 
 function renderRows(rows) {
   const visible = rows.filter(FILTERS[filter][1]);
   $("#coverage-rows").innerHTML = visible.length ? `
-    <table class="register stack coverage">
-      <thead><tr><th scope="col" class="num">No.</th><th scope="col">Criterion</th><th scope="col">Supporting sentence</th><th scope="col">Checked</th></tr></thead>
-      <tbody>${visible.map((r) => rowMarkup(r, rows.indexOf(r))).join("")}</tbody>
-    </table>` : '<div class="empty"><h2>No criteria match</h2><p>Choose another option under Show.</p></div>';
+    <table class="list stack coverage">
+      <thead><tr><th scope="col">Criterion</th><th scope="col">Supporting sentence</th><th scope="col">Review</th></tr></thead>
+      <tbody>${visible.map(rowMarkup).join("")}</tbody>
+    </table>` : '<div class="empty"><h2>No criteria here</h2><p>Choose another filter to see the rest.</p></div>';
 }
 
-function rowMarkup(r, index) {
+function rowMarkup(r) {
   const strength = stateText(STRENGTH_STATE[r["Evidence strength"]] || "none", r["Evidence strength"]);
   const sentence = r.source ? `<q class="finding">${esc(r.Finding)}</q>
-    <button class="link" type="button" data-open="${esc(r.source)}" data-page="${esc(r.page)}" data-statement="${esc(r.Finding)}"
-      aria-label="Open page ${esc(r.page)} of ${esc(fileName(r.source))} for ${esc(r.Criterion)}">${esc(fileName(r.source))}, page ${esc(r.page)}</button>
+    <button class="link page-link" type="button" title="${esc(r.source)}" data-open="${esc(r.source)}" data-page="${esc(r.page)}" data-statement="${esc(r.Finding)}"
+      aria-label="Open page ${esc(r.page)} of ${esc(fileName(r.source))} for ${esc(r.Criterion)}">${pageLabel(r.source, r.page)}</button>
     <span class="sub">${esc(r.Institution)}${r.synthetic && !/synthetic/i.test(r.Institution) ? " (synthetic)" : ""}</span>` : `<span class="sub">${esc(r.Finding)}</span>`;
   const decided = r.review_stale ? stateText("partial", "Evidence changed") : r.Review === "Not reviewed" ? "" : stateText(DECISION_STATE[r.Review], r.Review);
   return `
-    <tr id="criterion-${index}" tabindex="-1">
-      <td class="num">${index + 1}</td>
+    <tr>
       <td><b class="crit">${esc(r.Criterion)}</b>${strength}</td>
       <td>${sentence}</td>
-      <td class="review-cell">${decided}
-        <button class="btn" type="button" data-review="${esc(r.Criterion)}" aria-label="${decided ? "Change review of" : "Review"} ${esc(r.Criterion)}">${decided ? "Change" : "Review"}</button></td>
+      <td class="review-cell">${decided}<button class="btn small" type="button" data-review="${esc(r.Criterion)}" aria-label="${decided ? "Change review of" : "Review"} ${esc(r.Criterion)}">${decided ? "Change" : "Review"}</button></td>
     </tr>`;
-}
-
-function jumpTo(index) {
-  if (!$(`#criterion-${index}`)) { // hidden by the filter
-    filter = "";
-    $("#coverage-filter").value = "";
-    renderRows(payloads.get(scopeLabel()).rows);
-  }
-  $(`#criterion-${index}`).scrollIntoView({ block: "center" });
-  $(`#criterion-${index}`).focus({ preventScroll: true });
 }
 
 // ------------------------------------------------------------------ review dialog
 
-function openReview(criterion) {
+async function openReview(criterion) {
   const scope = scopeLabel();
   const row = payloads.get(scope)?.rows.find((r) => r.Criterion === criterion);
   if (!row) return;
@@ -132,8 +114,8 @@ function openReview(criterion) {
   $("#review-title").textContent = row.Criterion;
   $("#review-finding").textContent = row.Finding;
   $("#review-finding").classList.toggle("none", !row.source);
-  $("#review-source").innerHTML = row.source ? `<button class="link" type="button" data-open="${esc(row.source)}" data-page="${esc(row.page)}"
-    data-statement="${esc(row.Finding)}">${esc(fileName(row.source))}, page ${esc(row.page)}</button>` : "";
+  $("#review-source").innerHTML = row.source ? `<button class="link page-link" type="button" title="${esc(row.source)}" data-open="${esc(row.source)}" data-page="${esc(row.page)}"
+    data-statement="${esc(row.Finding)}">${pageLabel(row.source, row.page)}</button>` : "";
   $("#review-stale").hidden = !row.review_stale;
   $("#review-decisions").innerHTML = state.status.decisions.map((decision) => {
     const blocked = !row.source && ["Verified", "Rejected"].includes(decision);
@@ -143,6 +125,11 @@ function openReview(criterion) {
   $("#review-note").value = row.review_note;
   $("#reviewer").value = row.reviewer || store.get("reviewer") || "";
   $("#review-error").textContent = "";
+  // Beside the form, show the page the decision is about.
+  if (wide.matches && row.source) {
+    const { openViewer } = await import("./viewer.js");
+    openViewer({ open: row.source, page: row.page, statement: row.Finding }, { quiet: true });
+  }
   dialog.showModal();
 }
 
@@ -164,7 +151,7 @@ async function saveReview(event) {
     dialog.close();
     if (payload && scope === scopeLabel()) render(payload);
     // The table was redrawn, so return the keyboard focus to the same row (or the filter, if the row left it).
-    ($(`[data-review="${CSS.escape(row.Criterion)}"]`) || $("#coverage-filter"))?.focus();
+    ($(`[data-review="${CSS.escape(row.Criterion)}"]`) || $("[data-filter][aria-pressed=true]"))?.focus();
     toast("Review saved.");
   } catch (error) {
     $("#review-error").textContent = error.message;
@@ -179,8 +166,12 @@ button.addEventListener("click", run);
 body.addEventListener("click", (e) => {
   const review = e.target.closest("[data-review]");
   if (review) openReview(review.dataset.review);
-  const jump = e.target.closest("[data-jump]");
-  if (jump) jumpTo(jump.dataset.jump);
+  const tab = e.target.closest("[data-filter]");
+  if (tab) {
+    filter = tab.dataset.filter;
+    body.querySelectorAll("[data-filter]").forEach((el) => el.setAttribute("aria-pressed", String(el === tab)));
+    renderRows(payloads.get(scopeLabel()).rows);
+  }
 });
 $("#review-form").addEventListener("submit", saveReview);
 document.addEventListener("atlas:scope", () => { if (!$("#view-coverage").hidden) show(); });

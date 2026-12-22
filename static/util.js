@@ -13,7 +13,7 @@ export const ready = () => state.status?.state === "ready";
 export const canSearch = () => ready() && state.status.passages > 0;
 export const scopeLabel = () => state.scope || state.status?.all_institutions || "All institutions";
 
-/** Tell the shell about a new index status (it updates the rail, banner and buttons). */
+/** Tell the shell about a new index status (it updates the sidebar, banner and buttons). */
 export const publishStatus = (status) => document.dispatchEvent(new CustomEvent("atlas:status", { detail: status }));
 
 // ------------------------------------------------------------------ markup
@@ -24,8 +24,15 @@ export const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"/><
 export const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 /** File name without its folders; the institution is shown separately. */
 export const fileName = (source) => String(source).split("/").pop();
+/** "file.pdf, page 3" on one line: a long name is cut, the page number never is. */
+export const pageLabel = (source, page) => `<span class="name">${esc(fileName(source))}</span><span>, page ${esc(page)}</span>`;
 /** A status in words. Its style repeats the meaning but never carries it alone. */
 export const stateText = (kind, text) => `<span class="state ${kind}">${kind === "done" ? icon("tick") : ""}${esc(text)}</span>`;
+/** One-of-many filter buttons with counts. filters: { key: [label, test] }. */
+export const filterTabs = (filters, current, rows) => `<div class="filters" role="group" aria-label="Show">${Object.entries(filters)
+  .map(([key, [label, test]]) => `<button type="button" data-filter="${key}" aria-pressed="${key === current}">${label} <span>${rows.filter(test).length}</span></button>`).join("")}</div>`;
+/** Wide enough for the page reader to sit beside the work instead of over it. */
+export const wide = matchMedia("(min-width: 1200px)");
 export const errorNotice = (message) => `<div class="notice error" role="alert">${esc(message)}</div>`;
 
 /** Escape text and embolden the query terms, splitting on raw text so entities are never matched. */

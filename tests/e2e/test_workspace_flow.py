@@ -22,12 +22,12 @@ def test_review_is_recorded_filtered_and_exported(app):
     dialog.get_by_role("button", name="Save review").click()
     expect(dialog).to_be_hidden()
     expect(app.get_by_role("button", name="Change review of Attendance Policy")).to_be_focused()
-    expect(app.locator(".summary")).to_contain_text("1 of 16")
-    app.locator("#coverage-filter").select_option("awaiting")
+    expect(app.locator("#coverage-sub")).to_contain_text("1 of 16")
+    app.get_by_role("button", name="Awaiting review").click()
     expect(app.locator("tbody tr")).to_have_count(15)
     app.reload()
-    app.locator("#coverage-filter").wait_for()
-    expect(app.locator(".summary")).to_contain_text("1 of 16")
+    app.locator("#coverage-body tbody tr").first.wait_for()
+    expect(app.locator("#coverage-sub")).to_contain_text("1 of 16")
     for kind in ("DOCX", "PDF", "CSV"):
         with app.expect_download() as download:
             app.get_by_role("button", name=kind, exact=True).click()
@@ -68,7 +68,7 @@ def test_added_pdfs_are_indexed_and_bad_files_reported(app, tmp_path):
     expect(dialog.get_by_role("listitem").first).to_contain_text("Added")
     expect(dialog.get_by_role("listitem").last).to_contain_text("not a readable PDF")
     dialog.get_by_role("button", name="Done").click()
-    app.get_by_label("Find").fill("hostel")
+    app.get_by_label("Find a file or institution").fill("hostel")
     expect(app.locator("tr.doc")).to_have_count(1)
 
 
@@ -80,23 +80,26 @@ def test_every_view_is_one_tap_away_on_a_phone(app):
     expect(app.locator("#scope")).to_be_visible()
 
 
-def test_coverage_strip_jumps_to_a_criterion_the_filter_hides(app):
+def test_reviewing_a_criterion_shows_its_page_beside_the_form(app):
+    app.set_viewport_size({"width": 1440, "height": 900})
     open_coverage(app)
-    app.locator("#coverage-filter").select_option("none")
-    expect(app.locator("#criterion-1")).to_have_count(0)
-    app.get_by_role("group", name="Go to a criterion").get_by_role("button", name="Attendance Policy").click()
-    expect(app.locator("#criterion-1")).to_be_focused()
-    expect(app.locator("#criterion-1")).to_contain_text("Attendance Policy")
+    app.get_by_role("button", name="Review Attendance Policy").click()
+    expect(app.locator("#viewer.docked").get_by_role("img", name="page 1")).to_be_visible()
+    app.keyboard.press("Escape")  # closes the form first, then the page
+    expect(app.locator("#review")).to_be_hidden()
+    expect(app.locator("#viewer")).to_be_visible()
+    app.keyboard.press("Escape")
+    expect(app.locator("#viewer")).to_be_hidden()
 
 
-@pytest.mark.parametrize("width", [320, 375, 768, 1024, 1920])
+@pytest.mark.parametrize("width", [320, 375, 768, 1024, 1280, 1920])
 def test_no_view_scrolls_sideways(app, docs, width):
     make_pdf(docs / "kmec_archive" / "kmit" / ("very_long_policy_name_" * 6 + ".pdf"), [["A minimum attendance of 75% is mandatory in this annexure."]])
     app.set_viewport_size({"width": width, "height": 800})
-    app.evaluate("document.documentElement.style.cssText = '--ui: Verdana, DejaVu Sans; --quote: Verdana, DejaVu Sans'")  # wide fallback fonts
+    app.evaluate("document.documentElement.style.cssText = '--ui: Verdana, DejaVu Sans'")  # wide fallback fonts
 
     def fits():
-        assert app.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert app.evaluate("document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth")
         wide = "[...document.querySelectorAll('.view:not([hidden]) .stack, dialog[open]')].filter((e) => e.scrollWidth > e.clientWidth + 1).length"
         assert app.evaluate(wide) == 0
     app.evaluate("location.hash = '#ask?q=What+minimum+attendance+is+mandatory%3F'")

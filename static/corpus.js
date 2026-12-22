@@ -3,7 +3,7 @@ import { $, api, errorNotice, esc, fileName, plural, publishStatus, request, set
 
 const body = $("#corpus-body");
 const dialog = $("#upload");
-const STATUS_STATE = { ok: "none", partial: "partial", no_text: "bad", error: "bad" };
+const STATUS_STATE = { ok: "found", partial: "partial", no_text: "bad", error: "bad" };
 let documents = null;
 let version = null; // index version the list belongs to
 
@@ -38,8 +38,8 @@ function render() {
   const groups = Map.groupBy(visible.toSorted((a, b) => a.institution.localeCompare(b.institution)), (d) => d.institution);
   body.innerHTML = `
     <p class="sr-only" role="status">Showing ${visible.length} of ${plural(documents.length, "document")}</p>
-    <table class="register stack corpus">
-      <thead><tr><th scope="col">Document</th><th scope="col">Search</th><th scope="col" class="num">Pages</th><th scope="col" class="num">Pages without text</th></tr></thead>
+    <table class="list stack corpus">
+      <thead><tr><th scope="col">Document</th><th scope="col">Search</th><th scope="col" class="num">Pages</th><th scope="col" class="num">Without text</th></tr></thead>
       ${[...groups].map(([name, docs]) => `<tbody>
         <tr class="group"><th scope="rowgroup" colspan="4">${esc(name)} <span>${docs.length}</span></th></tr>
         ${docs.map(rowMarkup).join("")}</tbody>`).join("")}
